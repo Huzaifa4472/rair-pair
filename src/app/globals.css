@@ -1,0 +1,47 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #1e3028;
+  --color-secondary: #d46a2d;
+  --color-cream: #f5ebd9;
+  --color-beige: #e9d9c2;
+  --color-paper: #dcc7a8;
+  --color-forest: #294234;
+  --color-olive: #556047;
+  --color-brown: #6e5843;
+  --color-charcoal: #262626;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-archivo-black);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--color-cream);
+  color: var(--color-charcoal);
+}
+
+@keyframes float-slow {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(-16px, 20px) scale(1.06);
+  }
+}
+
+.animate-float-slow {
+  animation: float-slow 10s ease-in-out infinite;
+}
+
+::selection {
+  background: var(--color-secondary);
+  color: var(--color-cream);
+}
