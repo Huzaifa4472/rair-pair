@@ -22,9 +22,11 @@ html {
   scroll-behavior: smooth;
 }
 
-body {
-  background: var(--color-cream);
-  color: var(--color-charcoal);
+@layer base {
+  body {
+    background: var(--color-cream);
+    color: var(--color-charcoal);
+  }
 }
 
 @keyframes float-slow {
