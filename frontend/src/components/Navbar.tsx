@@ -3,8 +3,11 @@
 import { AnimatePresence, motion, useMotionValueEvent, useScroll } from "framer-motion";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useCart } from "@/lib/useCart";
+import { useAuth } from "@/context/AuthContext";
+import AccountMenu, { accountLinks } from "./AccountMenu";
 
 const links = [
   { href: "/shop", label: "Shop" },
@@ -18,10 +21,18 @@ export default function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
   const { scrollY } = useScroll();
   const { count } = useCart();
+  const { user, status, logout } = useAuth();
+  const router = useRouter();
 
   useMotionValueEvent(scrollY, "change", (latest) => {
     setScrolled(latest > 16);
   });
+
+  async function handleLogout() {
+    await logout();
+    setMenuOpen(false);
+    router.push("/");
+  }
 
   return (
     <div className="pointer-events-none sticky top-0 z-50 flex justify-center px-3 pt-3 sm:px-6 sm:pt-4">
@@ -82,6 +93,21 @@ export default function Navbar() {
                 </span>
               ) : null}
             </Link>
+            {status === "authenticated" && user ? (
+              <AccountMenu />
+            ) : status !== "loading" ? (
+              <Link href="/login" aria-label="Account" className="text-cream/80 transition-colors hover:text-secondary">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="8" r="3.4" stroke="currentColor" strokeWidth="1.6" />
+                  <path
+                    d="M4.5 20c1.2-3.8 4.3-6 7.5-6s6.3 2.2 7.5 6"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </Link>
+            ) : null}
             <motion.div whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }}>
               <Link
                 href="/shop"
@@ -153,6 +179,38 @@ export default function Navbar() {
                     {link.label}
                   </Link>
                 ))}
+                {status === "authenticated" && user ? (
+                  <>
+                    <div className="mt-2 border-t border-cream/10 px-2 pb-1 pt-3 text-[11px] normal-case tracking-normal text-cream/50">
+                      Signed in as <span className="text-cream/80">{user.name}</span>
+                    </div>
+                    {accountLinks(user.role === "admin").map((link) => (
+                      <Link
+                        key={link.href}
+                        href={link.href}
+                        onClick={() => setMenuOpen(false)}
+                        className="rounded-lg px-2 py-2.5 transition-colors hover:bg-cream/10 hover:text-secondary"
+                      >
+                        {link.label}
+                      </Link>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="rounded-lg px-2 py-2.5 text-left transition-colors hover:bg-cream/10 hover:text-secondary"
+                    >
+                      Logout
+                    </button>
+                  </>
+                ) : status !== "loading" ? (
+                  <Link
+                    href="/login"
+                    onClick={() => setMenuOpen(false)}
+                    className="rounded-lg px-2 py-2.5 transition-colors hover:bg-cream/10 hover:text-secondary"
+                  >
+                    Login
+                  </Link>
+                ) : null}
               </div>
             </motion.nav>
           ) : null}

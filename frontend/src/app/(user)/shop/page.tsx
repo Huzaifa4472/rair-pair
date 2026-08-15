@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Reveal from "@/components/Reveal";
 import ShopGrid from "@/components/ShopGrid";
 
@@ -22,7 +23,9 @@ export default function ShopPage() {
           size &mdash; once it&rsquo;s gone, it&rsquo;s gone.
         </p>
       </Reveal>
-      <ShopGrid />
+      <Suspense fallback={null}>
+        <ShopGrid />
+      </Suspense>
     </div>
   );
 }

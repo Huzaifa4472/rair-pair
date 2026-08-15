@@ -29,6 +29,26 @@ function subscribe(callback: () => void) {
   };
 }
 
+// useSyncExternalStore compares snapshots by identity, so the parsed array has
+// to stay the same object until the stored value actually changes.
+const EMPTY: string[] = [];
+let cachedRaw: string | null = null;
+let cachedIds: string[] = EMPTY;
+
+function idsSnapshot(): string[] {
+  const raw = window.localStorage.getItem(STORAGE_KEY);
+  if (raw !== cachedRaw) {
+    cachedRaw = raw;
+    cachedIds = raw ? readStored() : EMPTY;
+  }
+  return cachedIds;
+}
+
+/** Every wishlisted product id, in the order they were saved. */
+export function useWishlistIds() {
+  return useSyncExternalStore(subscribe, idsSnapshot, () => EMPTY);
+}
+
 export function useWishlist(id: string) {
   const liked = useSyncExternalStore(
     subscribe,

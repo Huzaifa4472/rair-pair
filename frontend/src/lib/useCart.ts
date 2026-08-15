@@ -5,20 +5,30 @@ import { useCallback, useSyncExternalStore } from "react";
 const STORAGE_KEY = "rare-pair-cart";
 const listeners = new Set<() => void>();
 
-let cache: string[] = [];
+export type CartItem = { productId: string; size: string };
+
+let cache: CartItem[] = [];
 let hydrated = false;
 
-function loadFromStorage(): string[] {
+function loadFromStorage(): CartItem[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is CartItem =>
+        !!item &&
+        typeof item === "object" &&
+        typeof (item as CartItem).productId === "string" &&
+        typeof (item as CartItem).size === "string",
+    );
   } catch {
     return [];
   }
 }
 
-function getSnapshot(): string[] {
+function getSnapshot(): CartItem[] {
   if (typeof window === "undefined") return cache;
   if (!hydrated) {
     cache = loadFromStorage();
@@ -27,11 +37,11 @@ function getSnapshot(): string[] {
   return cache;
 }
 
-function getServerSnapshot(): string[] {
+function getServerSnapshot(): CartItem[] {
   return cache;
 }
 
-function writeStored(next: string[]) {
+function writeStored(next: CartItem[]) {
   cache = next;
   hydrated = true;
   if (typeof window !== "undefined") {
@@ -54,18 +64,19 @@ function subscribe(callback: () => void) {
 }
 
 export function useCart() {
-  const ids = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const items = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
-  const add = useCallback((id: string) => {
+  const add = useCallback((productId: string, size: string) => {
     const current = getSnapshot();
-    if (!current.includes(id)) writeStored([...current, id]);
+    const exists = current.some((i) => i.productId === productId && i.size === size);
+    if (!exists) writeStored([...current, { productId, size }]);
   }, []);
 
-  const remove = useCallback((id: string) => {
-    writeStored(getSnapshot().filter((x) => x !== id));
+  const remove = useCallback((productId: string, size: string) => {
+    writeStored(getSnapshot().filter((i) => !(i.productId === productId && i.size === size)));
   }, []);
 
   const clear = useCallback(() => writeStored([]), []);
 
-  return { ids, add, remove, clear, count: ids.length };
+  return { items, add, remove, clear, count: items.length };
 }

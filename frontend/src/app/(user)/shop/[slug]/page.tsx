@@ -5,9 +5,11 @@ import AddToCartButton from "@/components/AddToCartButton";
 import ImageCarousel from "@/components/ImageCarousel";
 import ProductCard from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
-import { formatPrice, getProductBySlug, getProductMedia, products } from "@/lib/products";
+import { formatPrice, getProductMedia } from "@/lib/products";
+import { productsService } from "@/services/products.service";
 
-export function generateStaticParams() {
+export async function generateStaticParams() {
+  const products = await productsService.list();
   return products.map((p) => ({ slug: p.slug }));
 }
 
@@ -17,7 +19,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = getProductBySlug(slug);
+  const product = await productsService.get(slug).catch(() => null);
   if (!product) return {};
   return {
     title: `${product.name} — Rare Pair`,
@@ -31,12 +33,12 @@ export default async function ProductPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const product = getProductBySlug(slug);
+  const product = await productsService.get(slug).catch(() => null);
   if (!product) notFound();
 
-  const related = products
-    .filter((p) => p.category === product.category && p.id !== product.id)
-    .slice(0, 3);
+  const related = (await productsService.list({ category: product.category })).filter(
+    (p) => p.id !== product.id,
+  ).slice(0, 3);
 
   const discount = product.originalPrice
     ? Math.round(100 - (product.price / product.originalPrice) * 100)
@@ -88,9 +90,22 @@ export default async function ProductPage({
           <div className="mt-6 grid grid-cols-2 gap-4 rounded-2xl bg-beige/50 p-4 text-sm">
             <div>
               <p className="text-brown/70 uppercase tracking-wide text-xs">
-                Size
+                Sizes
               </p>
-              <p className="mt-1 text-forest">{product.size}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {product.sizes.map((s) => (
+                  <span
+                    key={s.size}
+                    className={`rounded-full px-2 py-0.5 text-xs ${
+                      s.quantity > 0
+                        ? "bg-forest/10 text-forest"
+                        : "bg-charcoal/5 text-brown/40 line-through"
+                    }`}
+                  >
+                    {s.size}
+                  </span>
+                ))}
+              </div>
             </div>
             <div>
               <p className="text-brown/70 uppercase tracking-wide text-xs">
@@ -113,7 +128,7 @@ export default async function ProductPage({
             ))}
           </ul>
 
-          <AddToCartButton productId={product.id} />
+          <AddToCartButton productId={product.id} sizes={product.sizes} />
           <p className="mt-3 text-xs text-brown/60">
             One-of-a-kind pair &mdash; we&rsquo;ll confirm it&rsquo;s still
             available before you pay.{" "}

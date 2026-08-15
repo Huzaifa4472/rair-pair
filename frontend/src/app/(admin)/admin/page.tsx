@@ -1,5 +1,10 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { formatPrice, products } from "@/lib/products";
+import { formatPrice } from "@/lib/products";
+import { productsService } from "@/services/products.service";
+import { ordersService, type OrderStatus } from "@/services/orders.service";
 
 // Sample data for preview — no orders/analytics backend exists yet, replace
 // with real monthly aggregates once those are wired up.
@@ -21,13 +26,12 @@ const trafficData = [
   { month: "Aug", visits: 2040, conversion: 3.1 },
 ];
 
-const orderStatuses = [
-  { status: "Pending", count: 4, colorClass: "bg-brown" },
-  { status: "Processing", count: 6, colorClass: "bg-secondary" },
-  { status: "Shipped", count: 5, colorClass: "bg-olive" },
-  { status: "Delivered", count: 21, colorClass: "bg-forest" },
+const orderStatusMeta: { status: OrderStatus; colorClass: string }[] = [
+  { status: "Pending", colorClass: "bg-brown" },
+  { status: "Processing", colorClass: "bg-secondary" },
+  { status: "Shipped", colorClass: "bg-olive" },
+  { status: "Delivered", colorClass: "bg-forest" },
 ];
-const totalOrders = orderStatuses.reduce((sum, s) => sum + s.count, 0);
 
 function pctChange(curr: number, prev: number) {
   if (!prev) return 0;
@@ -47,32 +51,34 @@ const trafficPrevious = trafficData[trafficData.length - 2];
 const visitsGrowth = pctChange(trafficCurrent.visits, trafficPrevious.visits);
 const conversionPointDelta = trafficCurrent.conversion - trafficPrevious.conversion;
 
-const kpis = [
-  {
-    label: "Products Listed",
-    value: String(products.length),
-    chip: null as React.ReactNode,
-    connected: true,
-  },
-  {
-    label: "This Month's Revenue",
-    value: formatPrice(current.revenue),
-    chip: <TrendChip value={revenueGrowth} />,
-    connected: false,
-  },
-  {
-    label: "Units Sold",
-    value: String(current.units),
-    chip: <TrendChip value={unitsGrowth} />,
-    connected: false,
-  },
-  {
-    label: "Avg. Order Value",
-    value: formatPrice(Math.round(avgOrderValue)),
-    chip: <TrendChip value={aovGrowth} />,
-    connected: false,
-  },
-];
+function buildKpis(productCount: number | null) {
+  return [
+    {
+      label: "Products Listed",
+      value: productCount === null ? "…" : String(productCount),
+      chip: null as React.ReactNode,
+      connected: true,
+    },
+    {
+      label: "This Month's Revenue",
+      value: formatPrice(current.revenue),
+      chip: <TrendChip value={revenueGrowth} />,
+      connected: false,
+    },
+    {
+      label: "Units Sold",
+      value: String(current.units),
+      chip: <TrendChip value={unitsGrowth} />,
+      connected: false,
+    },
+    {
+      label: "Avg. Order Value",
+      value: formatPrice(Math.round(avgOrderValue)),
+      chip: <TrendChip value={aovGrowth} />,
+      connected: false,
+    },
+  ];
+}
 
 function TrendChip({ value }: { value: number }) {
   const isUp = value >= 0;
@@ -170,7 +176,47 @@ function MonthlyBarChart({
   );
 }
 
+const emptyOrderCounts: Record<OrderStatus, number> = {
+  Pending: 0,
+  Processing: 0,
+  Shipped: 0,
+  Delivered: 0,
+};
+
 export default function AdminDashboardPage() {
+  const [productCount, setProductCount] = useState<number | null>(null);
+  const [orderCounts, setOrderCounts] = useState<Record<OrderStatus, number>>(emptyOrderCounts);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    productsService
+      .list()
+      .then((data) => {
+        if (!cancelled) setProductCount(data.length);
+      })
+      .catch(() => {});
+
+    ordersService
+      .list()
+      .then((orders) => {
+        if (cancelled) return;
+        const counts = { ...emptyOrderCounts };
+        orders.forEach((order) => {
+          counts[order.status] += 1;
+        });
+        setOrderCounts(counts);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const kpis = buildKpis(productCount);
+  const totalOrders = Object.values(orderCounts).reduce((sum, count) => sum + count, 0);
+
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -250,9 +296,6 @@ export default function AdminDashboardPage() {
         <h2 className="font-display text-sm uppercase tracking-wide text-forest">
           Orders &amp; Traffic
         </h2>
-        <span className="rounded-full bg-charcoal/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-brown/50">
-          Sample data
-        </span>
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-6 lg:grid-cols-[1fr_1.6fr]">
@@ -260,24 +303,26 @@ export default function AdminDashboardPage() {
           <h3 className="font-display text-sm uppercase tracking-wide text-forest">
             Order Status
           </h3>
-          <p className="mt-1 text-xs text-brown/60">{totalOrders} orders this month</p>
+          <p className="mt-1 text-xs text-brown/60">{totalOrders} orders</p>
 
           <div className="mt-4 flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-paper">
-            {orderStatuses.map((s) => (
+            {orderStatusMeta.map((s) => (
               <div
                 key={s.status}
                 className={`${s.colorClass} h-full first:rounded-l-full last:rounded-r-full`}
-                style={{ width: `${(s.count / totalOrders) * 100}%` }}
+                style={{ width: `${totalOrders ? (orderCounts[s.status] / totalOrders) * 100 : 0}%` }}
               />
             ))}
           </div>
 
           <div className="mt-4 grid grid-cols-2 gap-3">
-            {orderStatuses.map((s) => (
+            {orderStatusMeta.map((s) => (
               <div key={s.status} className="flex items-center gap-2">
                 <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${s.colorClass}`} />
                 <span className="text-xs text-brown">{s.status}</span>
-                <span className="ml-auto text-xs font-medium text-charcoal">{s.count}</span>
+                <span className="ml-auto text-xs font-medium text-charcoal">
+                  {orderCounts[s.status]}
+                </span>
               </div>
             ))}
           </div>
@@ -285,9 +330,14 @@ export default function AdminDashboardPage() {
 
         <div className="rounded-2xl border border-paper bg-beige p-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="font-display text-sm uppercase tracking-wide text-forest">
-              Site Visits
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-display text-sm uppercase tracking-wide text-forest">
+                Site Visits
+              </h3>
+              <span className="rounded-full bg-charcoal/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-brown/50">
+                Sample data
+              </span>
+            </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-brown/60">
                 Conversion {trafficCurrent.conversion.toFixed(1)}%

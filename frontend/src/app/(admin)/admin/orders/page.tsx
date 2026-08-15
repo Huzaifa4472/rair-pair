@@ -1,24 +1,47 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AdminModal from "@/components/AdminModal";
-import { formatPrice, getProductById } from "@/lib/products";
-import {
-  formatDate,
-  orderStatuses as statuses,
-  orderStatusStyles as statusStyles,
-  orderTotal,
-  sampleOrders,
-  type Order,
-  type OrderStatus,
-} from "@/lib/orders";
+import Loader from "@/components/Loader";
+import { formatPrice } from "@/lib/products";
+import { formatDate } from "@/lib/orders";
+import { ordersService, type Order, type OrderStatus } from "@/services/orders.service";
+import { ApiError } from "@/services/http";
 
+const statuses: OrderStatus[] = ["Pending", "Processing", "Shipped", "Delivered"];
+
+const statusStyles: Record<OrderStatus, string> = {
+  Pending: "bg-brown text-cream",
+  Processing: "bg-secondary text-cream",
+  Shipped: "bg-olive text-cream",
+  Delivered: "bg-forest text-cream",
+};
 
 export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState<Order[]>(sampleOrders);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    ordersService
+      .list()
+      .then((data) => {
+        if (!cancelled) setOrders(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load orders");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -26,7 +49,7 @@ export default function AdminOrdersPage() {
       if (statusFilter !== "All" && order.status !== statusFilter) return false;
       if (
         query &&
-        !order.id.toLowerCase().includes(query) &&
+        !order.orderNumber.toLowerCase().includes(query) &&
         !order.customerName.toLowerCase().includes(query)
       )
         return false;
@@ -34,8 +57,15 @@ export default function AdminOrdersPage() {
     });
   }, [orders, statusFilter, search]);
 
-  function updateStatus(id: string, status: OrderStatus) {
+  async function updateStatus(id: string, status: OrderStatus) {
+    const previous = orders;
     setOrders((list) => list.map((o) => (o.id === id ? { ...o, status } : o)));
+    try {
+      await ordersService.updateStatus(id, status);
+    } catch (err) {
+      setOrders(previous);
+      setError(err instanceof ApiError ? err.message : "Failed to update order status");
+    }
   }
 
   return (
@@ -45,12 +75,13 @@ export default function AdminOrdersPage() {
           <h1 className="font-display text-3xl uppercase tracking-tight text-forest">Orders</h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-brown">
             {filtered.length} of {orders.length} orders
-            <span className="rounded-full bg-charcoal/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-brown/50">
-              Sample data — not saved to a backend
-            </span>
           </p>
         </div>
       </div>
+
+      {error ? (
+        <p className="mt-4 rounded-lg bg-secondary/10 px-3 py-2 text-sm text-secondary">{error}</p>
+      ) : null}
 
       <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-paper bg-beige p-4 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative min-w-[200px] flex-1">
@@ -102,11 +133,11 @@ export default function AdminOrdersPage() {
               const itemCount = order.items.reduce((sum, i) => sum + i.quantity, 0);
               return (
                 <tr key={order.id} className="border-b border-paper/60 last:border-0">
-                  <td className="px-5 py-3 font-medium text-charcoal">{order.id}</td>
+                  <td className="px-5 py-3 font-medium text-charcoal">{order.orderNumber}</td>
                   <td className="px-3 py-3">
                     <p className="text-charcoal">{order.customerName}</p>
                     <p className="text-xs text-brown/60">{order.city}</p>
-                    <p className="text-xs text-brown/60">{formatDate(order.date)}</p>
+                    <p className="text-xs text-brown/60">{formatDate(order.createdAt)}</p>
                   </td>
                   <td className="px-3 py-3">
                     <p className="text-xs text-brown">{order.email}</p>
@@ -117,7 +148,7 @@ export default function AdminOrdersPage() {
                     {order.payment === "bank" ? "Bank Transfer" : "Cash on Delivery"}
                   </td>
                   <td className="px-3 py-3 text-right font-medium text-charcoal">
-                    {formatPrice(orderTotal(order))}
+                    {formatPrice(order.total)}
                   </td>
                   <td className="px-3 py-3">
                     <select
@@ -145,10 +176,18 @@ export default function AdminOrdersPage() {
               );
             })}
 
-            {filtered.length === 0 ? (
+            {!loading && filtered.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-5 py-10 text-center text-sm text-brown/60">
                   No orders match these filters.
+                </td>
+              </tr>
+            ) : null}
+
+            {loading ? (
+              <tr>
+                <td colSpan={8} className="px-5 py-8">
+                  <Loader label="Loading orders" size="sm" className="py-2" />
                 </td>
               </tr>
             ) : null}
@@ -157,7 +196,7 @@ export default function AdminOrdersPage() {
       </div>
 
       {viewingOrder ? (
-        <AdminModal title={viewingOrder.id} onClose={() => setViewingOrder(null)}>
+        <AdminModal title={viewingOrder.orderNumber} onClose={() => setViewingOrder(null)}>
           <div className="flex items-center justify-between">
             <p className="font-medium text-charcoal">{viewingOrder.customerName}</p>
             <span
@@ -203,7 +242,7 @@ export default function AdminOrdersPage() {
           <div className="mt-4 grid grid-cols-2 gap-3 text-xs text-brown">
             <div>
               <p className="uppercase tracking-wide text-brown/60">Date</p>
-              <p className="mt-0.5 text-sm text-charcoal">{formatDate(viewingOrder.date)}</p>
+              <p className="mt-0.5 text-sm text-charcoal">{formatDate(viewingOrder.createdAt)}</p>
             </div>
             <div>
               <p className="uppercase tracking-wide text-brown/60">Payment</p>
@@ -213,31 +252,40 @@ export default function AdminOrdersPage() {
             </div>
             <div className="col-span-2">
               <p className="uppercase tracking-wide text-brown/60">Shipping To</p>
-              <p className="mt-0.5 text-sm text-charcoal">{viewingOrder.city}</p>
+              <p className="mt-0.5 text-sm text-charcoal">
+                {viewingOrder.address ? `${viewingOrder.address}, ` : ""}
+                {viewingOrder.city}
+              </p>
             </div>
           </div>
 
           <div className="mt-4 border-t border-paper pt-4">
             <p className="text-xs uppercase tracking-wide text-brown/60">Items</p>
             <div className="mt-2 flex flex-col gap-2">
-              {viewingOrder.items.map((item) => {
-                const product = getProductById(item.productId);
-                if (!product) return null;
-                return (
-                  <div key={item.productId} className="flex items-center justify-between text-sm">
-                    <span className="text-charcoal">
-                      {product.name} <span className="text-brown/60">&times;{item.quantity}</span>
+              {viewingOrder.items.map((item) => (
+                <div
+                  key={`${item.product}-${item.size}`}
+                  className="flex items-center justify-between text-sm"
+                >
+                  <span className="text-charcoal">
+                    {item.name}{" "}
+                    <span className="text-brown/60">
+                      (Size {item.size}) &times;{item.quantity}
                     </span>
-                    <span className="font-medium text-charcoal">
-                      {formatPrice(product.price * item.quantity)}
-                    </span>
-                  </div>
-                );
-              })}
+                  </span>
+                  <span className="font-medium text-charcoal">
+                    {formatPrice(item.price * item.quantity)}
+                  </span>
+                </div>
+              ))}
             </div>
-            <div className="mt-3 flex items-center justify-between border-t border-paper pt-3 font-display text-sm uppercase tracking-wide text-forest">
+            <div className="mt-3 flex items-center justify-between border-t border-paper pt-3 text-xs text-brown/60">
+              <span>Delivery</span>
+              <span>{formatPrice(viewingOrder.deliveryFee)}</span>
+            </div>
+            <div className="mt-1 flex items-center justify-between font-display text-sm uppercase tracking-wide text-forest">
               <span>Total</span>
-              <span>{formatPrice(orderTotal(viewingOrder))}</span>
+              <span>{formatPrice(viewingOrder.total)}</span>
             </div>
           </div>
         </AdminModal>

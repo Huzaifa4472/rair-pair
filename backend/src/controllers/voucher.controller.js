@@ -1,5 +1,7 @@
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { sendSuccess } from "../utils/response.js";
 import Voucher from "../models/Voucher.js";
+import Order from "../models/Order.js";
 
 function withStatus(voucher) {
   const obj = voucher.toObject();
@@ -10,7 +12,7 @@ function withStatus(voucher) {
 // GET /api/vouchers
 export const listVouchers = asyncHandler(async (req, res) => {
   const vouchers = await Voucher.find().sort({ createdAt: -1 });
-  res.json(vouchers.map(withStatus));
+  sendSuccess(res, vouchers.map(withStatus), "OK");
 });
 
 // POST /api/vouchers
@@ -19,7 +21,7 @@ export const createVoucher = asyncHandler(async (req, res) => {
     ...req.body,
     code: req.body.code?.toUpperCase(),
   });
-  res.status(201).json(withStatus(voucher));
+  sendSuccess(res, withStatus(voucher), "Voucher created", 201);
 });
 
 // PUT /api/vouchers/:id
@@ -35,7 +37,7 @@ export const updateVoucher = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Voucher not found");
   }
-  res.json(withStatus(voucher));
+  sendSuccess(res, withStatus(voucher), "Voucher updated");
 });
 
 // DELETE /api/vouchers/:id
@@ -45,12 +47,12 @@ export const deleteVoucher = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error("Voucher not found");
   }
-  res.json({ message: "Voucher deleted" });
+  sendSuccess(res, null, "Voucher deleted");
 });
 
 // POST /api/vouchers/validate — public, used at checkout
 export const validateVoucher = asyncHandler(async (req, res) => {
-  const { code, orderValue } = req.body;
+  const { code, orderValue, email } = req.body;
   if (!code) {
     res.status(400);
     throw new Error("Voucher code is required");
@@ -67,9 +69,21 @@ export const validateVoucher = asyncHandler(async (req, res) => {
     throw new Error(`Minimum order value is PKR ${voucher.minOrderValue.toLocaleString("en-US")}`);
   }
 
-  res.json({
-    code: voucher.code,
-    type: voucher.type,
-    value: voucher.value,
-  });
+  if (voucher.firstOrderOnly) {
+    if (!email) {
+      res.status(400);
+      throw new Error("Enter your email above first to use this voucher");
+    }
+    const hasOrderedBefore = await Order.exists({ email: email.toLowerCase() });
+    if (hasOrderedBefore) {
+      res.status(400);
+      throw new Error("This voucher is only valid on your first order");
+    }
+  }
+
+  sendSuccess(
+    res,
+    { code: voucher.code, type: voucher.type, value: voucher.value },
+    "Voucher applied",
+  );
 });

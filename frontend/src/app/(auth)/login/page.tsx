@@ -1,11 +1,40 @@
+"use client";
+
+import { useState, type SubmitEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Reveal from "@/components/Reveal";
+import { useAuth } from "@/context/AuthContext";
+import { ApiError } from "@/services/http";
 
 const inputClasses =
   "mt-1.5 w-full rounded-lg border border-paper bg-cream px-4 py-2.5 text-charcoal placeholder:text-brown/40 outline-none transition-colors focus:border-secondary";
 
 export default function LoginPage() {
+  const router = useRouter();
+  const { login } = useAuth();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setSubmitting(true);
+
+    try {
+      const user = await login({ email, password });
+      router.push(user.role === "admin" ? "/admin" : "/");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <Reveal>
       <div className="relative grid overflow-hidden rounded-3xl bg-beige shadow-[0_30px_80px_-20px_rgba(20,30,25,0.6)] lg:grid-cols-2">
@@ -33,7 +62,11 @@ export default function LoginPage() {
             Enter your details to access your account.
           </p>
 
-          <form className="relative mt-7 space-y-5">
+          <form className="relative mt-7 space-y-5" onSubmit={handleSubmit}>
+            {error ? (
+              <p className="rounded-lg bg-secondary/10 px-3 py-2 text-sm text-secondary">{error}</p>
+            ) : null}
+
             <div>
               <label htmlFor="email" className="text-xs uppercase tracking-wide text-brown">
                 Email
@@ -46,6 +79,8 @@ export default function LoginPage() {
                 required
                 placeholder="you@example.com"
                 className={inputClasses}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
               />
             </div>
 
@@ -66,14 +101,17 @@ export default function LoginPage() {
                 required
                 placeholder="••••••••"
                 className={inputClasses}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
               />
             </div>
 
             <button
               type="submit"
-              className="w-full rounded-full bg-secondary px-6 py-3 font-display text-sm uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg"
+              disabled={submitting}
+              className="w-full rounded-full bg-secondary px-6 py-3 font-display text-sm uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100"
             >
-              Sign In
+              {submitting ? "Signing In…" : "Sign In"}
             </button>
           </form>
 

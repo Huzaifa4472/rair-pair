@@ -3,14 +3,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { getBotReply, initialBotMessage, productLabel, type ChatMessage } from "@/lib/chatbot";
+import { initialBotMessage, productLabel, type ChatMessage } from "@/lib/chatbot";
 import CartThumbnail from "@/components/CartThumbnail";
-import { formatPrice, getProductBySlug } from "@/lib/products";
+import { formatPrice, formatSizes, type Product } from "@/lib/products";
+import { chatbotService } from "@/services/chatbot.service";
 
-function ProductChatCard({ slug }: { slug: string }) {
-  const product = getProductBySlug(slug);
-  if (!product) return null;
-
+function ProductChatCard({ product }: { product: Product }) {
   return (
     <Link
       href={`/shop/${product.slug}`}
@@ -24,7 +22,7 @@ function ProductChatCard({ slug }: { slug: string }) {
           {productLabel(product)}
         </p>
         <p className="text-xs text-brown/70">
-          Size {product.size} &middot; {formatPrice(product.price)}
+          Size {formatSizes(product)} &middot; {formatPrice(product.price)}
         </p>
       </div>
       <span className="shrink-0 text-xs font-display uppercase tracking-wide text-secondary">
@@ -93,12 +91,17 @@ export default function ChatBot() {
     setInput("");
     setMessages((m) => [...m, { role: "user", text }]);
     setTyping(true);
-    const reply = await getBotReply(text);
-    setTyping(false);
-    setMessages((m) => [
-      ...m,
-      { role: "bot", text: reply.text, productSlugs: reply.productSlugs },
-    ]);
+    try {
+      const reply = await chatbotService.ask(text);
+      setMessages((m) => [...m, { role: "bot", text: reply.text, products: reply.products }]);
+    } catch {
+      setMessages((m) => [
+        ...m,
+        { role: "bot", text: "Sorry, something went wrong on my end — try again in a moment." },
+      ]);
+    } finally {
+      setTyping(false);
+    }
   };
 
   return (
@@ -158,8 +161,8 @@ export default function ChatBot() {
                       <div className="rounded-2xl rounded-bl-sm border border-paper bg-white px-4 py-2.5 text-sm leading-snug text-charcoal shadow-sm">
                         {m.text}
                       </div>
-                      {m.productSlugs?.map((slug) => (
-                        <ProductChatCard key={slug} slug={slug} />
+                      {m.products?.map((product) => (
+                        <ProductChatCard key={product.id} product={product} />
                       ))}
                     </div>
                   </div>

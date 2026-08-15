@@ -4,6 +4,8 @@ import { fontVariables } from "@/lib/fonts";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import ChatBot from "@/components/ChatBot";
+import WelcomePopup from "@/components/WelcomePopup";
+import { AuthProvider } from "@/context/AuthContext";
 
 export const metadata: Metadata = {
   title: "Rare Pair — Thrifted Sneakers, Authenticated",
@@ -25,10 +27,13 @@ export default function UserLayout({
   return (
     <html lang="en" className={`${fontVariables} h-full antialiased`}>
       <body className="flex min-h-full flex-col bg-cream font-sans text-charcoal">
-        <Navbar />
-        <main className="flex-1">{children}</main>
-        <Footer />
-        <ChatBot />
+        <AuthProvider>
+          <Navbar />
+          <main className="flex-1">{children}</main>
+          <Footer />
+          <ChatBot />
+          <WelcomePopup />
+        </AuthProvider>
       </body>
     </html>
   );

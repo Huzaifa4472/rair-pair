@@ -43,6 +43,25 @@ html {
   animation: float-slow 10s ease-in-out infinite;
 }
 
+@keyframes logo-fill {
+  0% {
+    clip-path: inset(100% 0 0 0);
+  }
+  45% {
+    clip-path: inset(0 0 0 0);
+  }
+  80% {
+    clip-path: inset(0 0 0 0);
+  }
+  100% {
+    clip-path: inset(100% 0 0 0);
+  }
+}
+
+.animate-logo-fill {
+  animation: logo-fill 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
 ::selection {
   background: var(--color-secondary);
   color: var(--color-cream);

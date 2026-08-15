@@ -10,6 +10,14 @@ const mediaItemSchema = new mongoose.Schema(
   { _id: false },
 );
 
+const sizeQuantitySchema = new mongoose.Schema(
+  {
+    size: { type: String, required: true, trim: true },
+    quantity: { type: Number, required: true, min: 0, default: 0 },
+  },
+  { _id: false },
+);
+
 const productSchema = new mongoose.Schema(
   {
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -17,7 +25,7 @@ const productSchema = new mongoose.Schema(
     brand: { type: String, required: true, trim: true },
     price: { type: Number, required: true, min: 0 },
     originalPrice: { type: Number, min: 0 },
-    size: { type: String, required: true, trim: true },
+    sizes: { type: [sizeQuantitySchema], default: [] },
     condition: {
       type: String,
       enum: ["Like New", "Excellent", "Good", "Fair"],
@@ -33,7 +41,7 @@ const productSchema = new mongoose.Schema(
     description: { type: String, default: "" },
     details: { type: [String], default: [] },
     featured: { type: Boolean, default: false },
-    images: { type: [String], default: [] }, // gradient fallback swatches
+    isVisible: { type: Boolean, default: true },
     media: { type: [mediaItemSchema], default: [] },
   },
   { timestamps: true },

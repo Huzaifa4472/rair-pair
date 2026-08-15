@@ -1,380 +1,45 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import AdminModal from "@/components/AdminModal";
+import Loader from "@/components/Loader";
 import {
   categories,
   formatPrice,
-  products as initialProducts,
-  type Condition,
-  type Gender,
+  getProductMedia,
+  totalQuantity,
   type MediaItem,
   type Product,
 } from "@/lib/products";
-
-const conditions: Condition[] = ["Like New", "Excellent", "Good", "Fair"];
-const genders: Gender[] = ["Men", "Women", "Unisex"];
-const editableCategories = categories.filter((c) => c !== "All") as Product["category"][];
-
-const inputClasses =
-  "mt-1 w-full rounded-lg border border-paper bg-cream px-3 py-2 text-sm text-charcoal shadow-sm placeholder:text-brown/40 outline-none transition-colors focus:border-secondary focus:ring-2 focus:ring-secondary/20";
-const selectClasses =
-  "rounded-full border border-paper bg-cream px-4 py-2 text-sm font-medium text-charcoal shadow-sm outline-none transition-colors focus:border-secondary focus:ring-2 focus:ring-secondary/20";
-const labelClasses = "text-xs uppercase tracking-wide text-brown";
-
-function getThumbnail(product: Product) {
-  return product.media?.find(
-    (item): item is Extract<MediaItem, { type: "image" }> => item.type === "image",
-  );
-}
-
-type EditForm = {
-  name: string;
-  brand: string;
-  price: string;
-  size: string;
-  condition: Condition;
-  category: Product["category"];
-  colorway: string;
-  gender: Gender;
-  description: string;
-  imageFile: File | null;
-  videoFile: File | null;
-  existingImageUrl: string;
-  existingVideoUrl: string;
-  galleryFiles: File[];
-  existingGalleryUrls: string[];
-};
+import { productsService } from "@/services/products.service";
+import { ApiError } from "@/services/http";
+import {
+  buildMediaForSave,
+  buildSizesForSave,
+  conditions,
+  genders,
+  getThumbnail,
+  GalleryUploadField,
+  inputClasses,
+  labelClasses,
+  MediaUploadField,
+  ProductFields,
+  selectClasses,
+  type EditForm,
+} from "./product-form";
 
 type OfferForm = {
   originalPrice: string;
   price: string;
 };
 
-type AddForm = EditForm;
-
-const emptyAddForm: AddForm = {
-  name: "",
-  brand: "",
-  price: "",
-  size: "",
-  condition: "Excellent",
-  category: editableCategories[0],
-  colorway: "",
-  gender: "Unisex",
-  description: "",
-  imageFile: null,
-  videoFile: null,
-  existingImageUrl: "",
-  existingVideoUrl: "",
-  galleryFiles: [],
-  existingGalleryUrls: [],
-};
-
-function buildMedia(form: EditForm): MediaItem[] | undefined {
-  const media: MediaItem[] = [];
-  const videoSrc = form.videoFile ? URL.createObjectURL(form.videoFile) : form.existingVideoUrl;
-  const imageSrc = form.imageFile ? URL.createObjectURL(form.imageFile) : form.existingImageUrl;
-  if (videoSrc.trim()) media.push({ type: "video", src: videoSrc });
-  if (imageSrc.trim()) media.push({ type: "image", src: imageSrc, original: true });
-  form.existingGalleryUrls.forEach((src) => media.push({ type: "image", src }));
-  form.galleryFiles.forEach((file) => media.push({ type: "image", src: URL.createObjectURL(file) }));
-  return media.length ? media : undefined;
-}
-
-const defaultProductImages = [
-  "bg-gradient-to-br from-[#D46A2D] via-[#6E5843] to-[#1E3028]",
-  "bg-gradient-to-tr from-[#1E3028] via-[#6E5843] to-[#D46A2D]",
-  "bg-gradient-to-b from-[#D46A2D] via-[#294234] to-[#262626]",
-];
-
-function slugify(value: string) {
-  return value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
-
-function MediaUploadField({
-  label,
-  accept,
-  file,
-  existingUrl,
-  kind,
-  onChange,
-}: {
-  label: string;
-  accept: string;
-  file: File | null;
-  existingUrl: string;
-  kind: "image" | "video";
-  onChange: (file: File | null) => void;
-}) {
-  const previewUrl = useMemo(() => (file ? URL.createObjectURL(file) : null), [file]);
-
-  useEffect(() => {
-    return () => {
-      if (previewUrl) URL.revokeObjectURL(previewUrl);
-    };
-  }, [previewUrl]);
-
-  const displayUrl = previewUrl ?? (existingUrl.trim() ? existingUrl : null);
-
-  return (
-    <div>
-      <label className={labelClasses}>{label}</label>
-      <div className="relative mt-1.5 flex h-28 w-full items-center justify-center overflow-hidden rounded-xl border border-dashed border-paper bg-beige">
-        {displayUrl ? (
-          kind === "image" ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={displayUrl} alt="" className="h-full w-full object-cover" />
-          ) : (
-            <video src={displayUrl} className="h-full w-full object-cover" muted />
-          )
-        ) : (
-          <span className="flex flex-col items-center gap-1 text-brown/40">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-              <path
-                d="M12 16V4M12 4l-4 4M12 4l4 4"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M4 16v3a2 2 0 002 2h12a2 2 0 002-2v-3"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-              />
-            </svg>
-            <span className="text-[11px]">No {kind} selected</span>
-          </span>
-        )}
-      </div>
-
-      <label className="mt-2 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full border border-paper bg-cream px-3 py-1.5 text-xs font-medium text-charcoal shadow-sm transition-colors hover:border-secondary hover:text-secondary">
-        {file ? "Change file" : existingUrl ? "Replace file" : "Upload file"}
-        <input
-          type="file"
-          accept={accept}
-          className="hidden"
-          onChange={(e) => onChange(e.target.files?.[0] ?? null)}
-        />
-      </label>
-      {file ? (
-        <p className="mt-1 truncate text-center text-[11px] text-brown/60">{file.name}</p>
-      ) : null}
-    </div>
-  );
-}
-
-function GalleryUploadField({
-  files,
-  existingUrls,
-  onFilesChange,
-  onRemoveExisting,
-}: {
-  files: File[];
-  existingUrls: string[];
-  onFilesChange: (files: File[]) => void;
-  onRemoveExisting: (url: string) => void;
-}) {
-  const previews = useMemo(
-    () => files.map((file) => ({ file, url: URL.createObjectURL(file) })),
-    [files],
-  );
-
-  useEffect(() => {
-    return () => {
-      previews.forEach((p) => URL.revokeObjectURL(p.url));
-    };
-  }, [previews]);
-
-  return (
-    <div>
-      <label className={labelClasses}>Gallery Photos (optional)</label>
-      <p className="mt-0.5 text-[11px] text-brown/50">
-        Extra angles of this exact item — separate from the original hero photo.
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {existingUrls.map((url) => (
-          <div
-            key={url}
-            className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-paper bg-beige"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={url} alt="" className="h-full w-full object-cover" />
-            <button
-              type="button"
-              onClick={() => onRemoveExisting(url)}
-              aria-label="Remove photo"
-              className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-charcoal/70 text-cream"
-            >
-              <svg width="8" height="8" viewBox="0 0 24 24" fill="none">
-                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-              </svg>
-            </button>
-          </div>
-        ))}
-
-        {previews.map((p, i) => (
-          <div
-            key={`${p.file.name}-${i}`}
-            className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border border-paper bg-beige"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={p.url} alt="" className="h-full w-full object-cover" />
-            <button
-              type="button"
-              onClick={() => onFilesChange(files.filter((_, idx) => idx !== i))}
-              aria-label="Remove photo"
-              className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-charcoal/70 text-cream"
-            >
-              <svg width="8" height="8" viewBox="0 0 24 24" fill="none">
-                <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-              </svg>
-            </button>
-          </div>
-        ))}
-
-        <label className="flex h-16 w-16 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-paper bg-cream text-brown/50 transition-colors hover:border-secondary hover:text-secondary">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
-            <path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-          </svg>
-          <span className="text-[10px]">Add</span>
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              const newFiles = Array.from(e.target.files ?? []);
-              onFilesChange([...files, ...newFiles]);
-              e.target.value = "";
-            }}
-          />
-        </label>
-      </div>
-    </div>
-  );
-}
-
-function ProductFields({
-  form,
-  onChange,
-}: {
-  form: EditForm;
-  onChange: (form: EditForm) => void;
-}) {
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <label className={labelClasses}>Name</label>
-        <input
-          value={form.name}
-          onChange={(e) => onChange({ ...form, name: e.target.value })}
-          placeholder="Nike Air Max 90"
-          className={inputClasses}
-        />
-      </div>
-      <div>
-        <label className={labelClasses}>Brand</label>
-        <input
-          value={form.brand}
-          onChange={(e) => onChange({ ...form, brand: e.target.value })}
-          placeholder="Nike"
-          className={inputClasses}
-        />
-      </div>
-      <div>
-        <label className={labelClasses}>Size</label>
-        <input
-          value={form.size}
-          onChange={(e) => onChange({ ...form, size: e.target.value })}
-          placeholder="EU 42"
-          className={inputClasses}
-        />
-      </div>
-      <div>
-        <label className={labelClasses}>Price (PKR)</label>
-        <input
-          type="number"
-          value={form.price}
-          onChange={(e) => onChange({ ...form, price: e.target.value })}
-          placeholder="10000"
-          className={inputClasses}
-        />
-      </div>
-      <div>
-        <label className={labelClasses}>Colorway</label>
-        <input
-          value={form.colorway}
-          onChange={(e) => onChange({ ...form, colorway: e.target.value })}
-          placeholder="Black / White"
-          className={inputClasses}
-        />
-      </div>
-      <div>
-        <label className={labelClasses}>Condition</label>
-        <select
-          value={form.condition}
-          onChange={(e) => onChange({ ...form, condition: e.target.value as Condition })}
-          className={`${inputClasses} bg-cream`}
-        >
-          {conditions.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div>
-        <label className={labelClasses}>Category</label>
-        <select
-          value={form.category}
-          onChange={(e) => onChange({ ...form, category: e.target.value as Product["category"] })}
-          className={`${inputClasses} bg-cream`}
-        >
-          {editableCategories.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div>
-        <label className={labelClasses}>Gender</label>
-        <select
-          value={form.gender}
-          onChange={(e) => onChange({ ...form, gender: e.target.value as Gender })}
-          className={`${inputClasses} bg-cream`}
-        >
-          {genders.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="sm:col-span-2">
-        <label className={labelClasses}>Description</label>
-        <textarea
-          value={form.description}
-          onChange={(e) => onChange({ ...form, description: e.target.value })}
-          rows={3}
-          placeholder="Condition notes, styling details, anything a buyer should know."
-          className={`${inputClasses} resize-none`}
-        />
-      </div>
-    </div>
-  );
-}
-
 export default function AdminProductsPage() {
-  const [productList, setProductList] = useState<Product[]>(initialProducts);
+  const [productList, setProductList] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [conditionFilter, setConditionFilter] = useState<string>("All");
@@ -386,8 +51,23 @@ export default function AdminProductsPage() {
   const [offerProduct, setOfferProduct] = useState<Product | null>(null);
   const [offerForm, setOfferForm] = useState<OfferForm | null>(null);
 
-  const [isAdding, setIsAdding] = useState(false);
-  const [addForm, setAddForm] = useState<AddForm>(emptyAddForm);
+  useEffect(() => {
+    let cancelled = false;
+    productsService
+      .list({ includeHidden: true })
+      .then((data) => {
+        if (!cancelled) setProductList(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load products");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -419,7 +99,9 @@ export default function AdminProductsPage() {
       name: product.name,
       brand: product.brand,
       price: String(product.price),
-      size: product.size,
+      sizes: product.sizes.length
+        ? product.sizes.map((s) => ({ size: s.size, quantity: String(s.quantity) }))
+        : [{ size: "", quantity: "1" }],
       condition: product.condition,
       category: product.category,
       colorway: product.colorway,
@@ -439,60 +121,31 @@ export default function AdminProductsPage() {
     setEditForm(null);
   }
 
-  function saveEdit() {
+  async function saveEdit() {
     if (!editingProduct || !editForm) return;
-    setProductList((list) =>
-      list.map((p) =>
-        p.id === editingProduct.id
-          ? {
-              ...p,
-              name: editForm.name,
-              brand: editForm.brand,
-              price: Number(editForm.price) || p.price,
-              size: editForm.size,
-              condition: editForm.condition,
-              category: editForm.category,
-              colorway: editForm.colorway,
-              gender: editForm.gender,
-              description: editForm.description,
-              media: buildMedia(editForm),
-            }
-          : p,
-      ),
-    );
-    closeEdit();
-  }
-
-  function openAdd() {
-    setAddForm(emptyAddForm);
-    setIsAdding(true);
-  }
-
-  function closeAdd() {
-    setIsAdding(false);
-    setAddForm(emptyAddForm);
-  }
-
-  function saveAdd() {
-    if (!addForm.name.trim() || !addForm.price.trim()) return;
-    const newProduct: Product = {
-      id: `local-${Date.now()}`,
-      slug: slugify(addForm.name) || `product-${Date.now()}`,
-      name: addForm.name.trim(),
-      brand: addForm.brand.trim(),
-      price: Number(addForm.price) || 0,
-      size: addForm.size.trim(),
-      condition: addForm.condition,
-      category: addForm.category,
-      colorway: addForm.colorway.trim(),
-      gender: addForm.gender,
-      description: addForm.description.trim(),
-      details: [],
-      images: defaultProductImages,
-      media: buildMedia(addForm),
-    };
-    setProductList((list) => [newProduct, ...list]);
-    closeAdd();
+    setSaving(true);
+    setError(null);
+    try {
+      const media = await buildMediaForSave(editForm);
+      const updated = await productsService.update(editingProduct.id, {
+        name: editForm.name,
+        brand: editForm.brand,
+        price: Number(editForm.price) || editingProduct.price,
+        sizes: buildSizesForSave(editForm.sizes),
+        condition: editForm.condition,
+        category: editForm.category,
+        colorway: editForm.colorway,
+        gender: editForm.gender,
+        description: editForm.description,
+        media,
+      });
+      setProductList((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+      closeEdit();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save product");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function openOffer(product: Product) {
@@ -508,18 +161,38 @@ export default function AdminProductsPage() {
     setOfferForm(null);
   }
 
-  function saveOffer() {
+  async function saveOffer() {
     if (!offerProduct || !offerForm) return;
     const original = Number(offerForm.originalPrice) || offerProduct.price;
     const sale = Number(offerForm.price) || offerProduct.price;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await productsService.update(offerProduct.id, {
+        price: sale,
+        originalPrice: original > sale ? original : null,
+      });
+      setProductList((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+      closeOffer();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to update offer");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleVisibility(product: Product) {
+    const previous = productList;
     setProductList((list) =>
-      list.map((p) =>
-        p.id === offerProduct.id
-          ? { ...p, price: sale, originalPrice: original > sale ? original : undefined }
-          : p,
-      ),
+      list.map((p) => (p.id === product.id ? { ...p, isVisible: !p.isVisible } : p)),
     );
-    closeOffer();
+    try {
+      const updated = await productsService.update(product.id, { isVisible: !product.isVisible });
+      setProductList((list) => list.map((p) => (p.id === updated.id ? updated : p)));
+    } catch (err) {
+      setProductList(previous);
+      setError(err instanceof ApiError ? err.message : "Failed to update product visibility");
+    }
   }
 
   return (
@@ -531,19 +204,27 @@ export default function AdminProductsPage() {
           </h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-brown">
             {filtered.length} of {productList.length} listings
-            <span className="rounded-full bg-charcoal/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-brown/50">
-              Session only — not saved to a backend
-            </span>
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAdd}
-          className="rounded-full bg-secondary px-5 py-2.5 font-display text-xs uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg"
-        >
-          + Add Product
-        </button>
+        <div className="flex gap-2">
+          <Link
+            href="/admin/products/bulk-import"
+            className="rounded-full border border-paper bg-cream px-5 py-2.5 font-display text-xs uppercase tracking-wide text-charcoal shadow-sm transition-colors hover:border-secondary hover:text-secondary"
+          >
+            Bulk Import
+          </Link>
+          <Link
+            href="/admin/products/new"
+            className="rounded-full bg-secondary px-5 py-2.5 font-display text-xs uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg"
+          >
+            + Add Product
+          </Link>
+        </div>
       </div>
+
+      {error ? (
+        <p className="mt-4 rounded-lg bg-secondary/10 px-3 py-2 text-sm text-secondary">{error}</p>
+      ) : null}
 
       <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-paper bg-beige p-4 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative min-w-[200px] flex-1">
@@ -609,7 +290,9 @@ export default function AdminProductsPage() {
               <th className="px-3 py-3 font-medium">Category</th>
               <th className="px-3 py-3 font-medium">Condition</th>
               <th className="px-3 py-3 font-medium">Gender</th>
+              <th className="px-3 py-3 text-right font-medium">Quantity</th>
               <th className="px-3 py-3 text-right font-medium">Price</th>
+              <th className="px-3 py-3 font-medium">Status</th>
               <th className="px-5 py-3 text-right font-medium">Actions</th>
             </tr>
           </thead>
@@ -620,8 +303,12 @@ export default function AdminProductsPage() {
               const discount = product.originalPrice
                 ? Math.round(100 - (product.price / product.originalPrice) * 100)
                 : null;
+              const qty = totalQuantity(product);
               return (
-                <tr key={product.id} className="border-b border-paper/60 last:border-0">
+                <tr
+                  key={product.id}
+                  className={`border-b border-paper/60 last:border-0 ${!product.isVisible ? "opacity-50" : ""}`}
+                >
                   <td className="px-5 py-3">
                     <div className="flex items-center gap-3">
                       <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg bg-paper">
@@ -643,14 +330,16 @@ export default function AdminProductsPage() {
                             />
                           )
                         ) : (
-                          <div className={`h-full w-full ${product.images[0]}`} />
+                          <div
+                            className={`h-full w-full ${
+                              getProductMedia(product).find((m) => m.type === "gradient")?.value ?? ""
+                            }`}
+                          />
                         )}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate font-medium text-charcoal">{product.name}</p>
-                        <p className="truncate text-xs text-brown/60">
-                          {product.brand} &middot; {product.size}
-                        </p>
+                        <p className="truncate text-xs text-brown/60">{product.brand}</p>
                       </div>
                     </div>
                   </td>
@@ -662,6 +351,12 @@ export default function AdminProductsPage() {
                   </td>
                   <td className="px-3 py-3 text-brown">{product.gender}</td>
                   <td className="px-3 py-3 text-right">
+                    <span className={qty === 0 ? "text-secondary" : "text-charcoal"}>{qty}</span>
+                    <span className="ml-1 text-xs text-brown/50">
+                      / {product.sizes.length} {product.sizes.length === 1 ? "size" : "sizes"}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-right">
                     <div className="flex flex-col items-end">
                       <span className="font-medium text-charcoal">{formatPrice(product.price)}</span>
                       {product.originalPrice ? (
@@ -671,6 +366,15 @@ export default function AdminProductsPage() {
                         </span>
                       ) : null}
                     </div>
+                  </td>
+                  <td className="px-3 py-3">
+                    <span
+                      className={`rounded-full px-2.5 py-1 text-xs font-medium shadow-sm ${
+                        product.isVisible ? "bg-forest text-cream" : "bg-charcoal/10 text-charcoal/60"
+                      }`}
+                    >
+                      {product.isVisible ? "Visible" : "Hidden"}
+                    </span>
                   </td>
                   <td className="px-5 py-3">
                     <div className="flex justify-end gap-2">
@@ -688,16 +392,31 @@ export default function AdminProductsPage() {
                       >
                         {product.originalPrice ? "Edit Offer" : "Add Offer"}
                       </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleVisibility(product)}
+                        className="rounded-full border border-paper bg-cream px-3 py-1.5 text-xs font-medium text-charcoal shadow-sm transition-colors hover:border-charcoal/30"
+                      >
+                        {product.isVisible ? "Deactivate" : "Activate"}
+                      </button>
                     </div>
                   </td>
                 </tr>
               );
             })}
 
-            {filtered.length === 0 ? (
+            {!loading && filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-10 text-center text-sm text-brown/60">
+                <td colSpan={8} className="px-5 py-10 text-center text-sm text-brown/60">
                   No products match these filters.
+                </td>
+              </tr>
+            ) : null}
+
+            {loading ? (
+              <tr>
+                <td colSpan={8} className="px-5 py-8">
+                  <Loader label="Loading products" size="sm" className="py-2" />
                 </td>
               </tr>
             ) : null}
@@ -762,76 +481,10 @@ export default function AdminProductsPage() {
             <button
               type="button"
               onClick={saveEdit}
-              className="rounded-full bg-secondary px-4 py-2 text-xs font-medium uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg"
+              disabled={saving}
+              className="rounded-full bg-secondary px-4 py-2 text-xs font-medium uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100"
             >
-              Save Changes
-            </button>
-          </div>
-        </AdminModal>
-      ) : null}
-
-      {isAdding ? (
-        <AdminModal title="Add Product" onClose={closeAdd} size="lg">
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[200px_1fr]">
-            <div className="flex flex-row gap-3 lg:flex-col">
-              <div className="flex-1">
-                <MediaUploadField
-                  label="Original Image (optional)"
-                  accept="image/*"
-                  kind="image"
-                  file={addForm.imageFile}
-                  existingUrl={addForm.existingImageUrl}
-                  onChange={(file) => setAddForm({ ...addForm, imageFile: file })}
-                />
-              </div>
-              <div className="flex-1">
-                <MediaUploadField
-                  label="Video (optional)"
-                  accept="video/*"
-                  kind="video"
-                  file={addForm.videoFile}
-                  existingUrl={addForm.existingVideoUrl}
-                  onChange={(file) => setAddForm({ ...addForm, videoFile: file })}
-                />
-              </div>
-            </div>
-
-            <ProductFields form={addForm} onChange={setAddForm} />
-          </div>
-
-          <div className="mt-4 border-t border-paper pt-4">
-            <GalleryUploadField
-              files={addForm.galleryFiles}
-              existingUrls={addForm.existingGalleryUrls}
-              onFilesChange={(files) => setAddForm({ ...addForm, galleryFiles: files })}
-              onRemoveExisting={(url) =>
-                setAddForm({
-                  ...addForm,
-                  existingGalleryUrls: addForm.existingGalleryUrls.filter((u) => u !== url),
-                })
-              }
-            />
-          </div>
-          <p className="mt-3 text-xs text-brown/60">
-            Photos and video are optional — a placeholder gradient thumbnail is used
-            until you upload one.
-          </p>
-
-          <div className="mt-6 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={closeAdd}
-              className="rounded-full border border-paper px-4 py-2 text-xs font-medium uppercase tracking-wide text-brown transition-colors hover:border-charcoal/30"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={saveAdd}
-              disabled={!addForm.name.trim() || !addForm.price.trim()}
-              className="rounded-full bg-secondary px-4 py-2 text-xs font-medium uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 disabled:hover:shadow-sm"
-            >
-              Add Product
+              {saving ? "Saving…" : "Save Changes"}
             </button>
           </div>
         </AdminModal>
@@ -875,9 +528,10 @@ export default function AdminProductsPage() {
             <button
               type="button"
               onClick={saveOffer}
-              className="rounded-full bg-secondary px-4 py-2 text-xs font-medium uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg"
+              disabled={saving}
+              className="rounded-full bg-secondary px-4 py-2 text-xs font-medium uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:scale-100"
             >
-              Save Offer
+              {saving ? "Saving…" : "Save Offer"}
             </button>
           </div>
         </AdminModal>

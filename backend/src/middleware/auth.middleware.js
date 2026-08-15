@@ -4,12 +4,14 @@ import User from "../models/User.js";
 
 export const protect = asyncHandler(async (req, res, next) => {
   const header = req.headers.authorization;
-  if (!header?.startsWith("Bearer ")) {
+  const bearerToken = header?.startsWith("Bearer ") ? header.split(" ")[1] : null;
+  const token = req.cookies?.token || bearerToken;
+
+  if (!token) {
     res.status(401);
     throw new Error("Not authorized — no token provided");
   }
 
-  const token = header.split(" ")[1];
   let decoded;
   try {
     decoded = jwt.verify(token, process.env.JWT_SECRET);
@@ -25,6 +27,26 @@ export const protect = asyncHandler(async (req, res, next) => {
   }
 
   req.user = user;
+  next();
+});
+
+// Like `protect`, but never rejects — attaches req.user when a valid session
+// is present and silently continues otherwise. Lets public routes serve
+// richer results to logged-in admins without requiring auth for everyone.
+export const optionalAuth = asyncHandler(async (req, res, next) => {
+  const header = req.headers.authorization;
+  const bearerToken = header?.startsWith("Bearer ") ? header.split(" ")[1] : null;
+  const token = req.cookies?.token || bearerToken;
+
+  if (!token) return next();
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    req.user = await User.findById(decoded.id).select("-password");
+  } catch {
+    // Invalid/expired token on an optional route — proceed unauthenticated.
+  }
+
   next();
 });
 

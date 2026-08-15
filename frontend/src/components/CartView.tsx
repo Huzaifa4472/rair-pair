@@ -3,16 +3,20 @@
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
 import CartThumbnail from "@/components/CartThumbnail";
-import { formatPrice, getProductById } from "@/lib/products";
+import Loader from "@/components/Loader";
+import { formatPrice } from "@/lib/products";
 import { useCart } from "@/lib/useCart";
+import { useCartProducts } from "@/lib/useCartProducts";
 
 export default function CartView() {
-  const { ids, remove } = useCart();
-  const items = ids
-    .map((id) => getProductById(id))
-    .filter((p): p is NonNullable<typeof p> => Boolean(p));
+  const { remove } = useCart();
+  const { items, loading } = useCartProducts();
 
-  const subtotal = items.reduce((sum, p) => sum + p.price, 0);
+  const subtotal = items.reduce((sum, { product }) => sum + product.price, 0);
+
+  if (loading) {
+    return <Loader label="Loading your cart" />;
+  }
 
   if (items.length === 0) {
     return (
@@ -37,9 +41,9 @@ export default function CartView() {
     <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1.4fr_1fr]">
       <div className="space-y-4">
         <AnimatePresence initial={false}>
-          {items.map((product) => (
+          {items.map(({ product, size }) => (
             <motion.div
-              key={product.id}
+              key={`${product.id}-${size}`}
               layout
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -64,7 +68,7 @@ export default function CartView() {
                   {product.name}
                 </Link>
                 <p className="mt-0.5 text-xs text-brown/70">
-                  Size {product.size} &middot; {product.condition}
+                  Size {size} &middot; {product.condition}
                 </p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2">
@@ -72,7 +76,7 @@ export default function CartView() {
                   {formatPrice(product.price)}
                 </span>
                 <button
-                  onClick={() => remove(product.id)}
+                  onClick={() => remove(product.id, size)}
                   aria-label={`Remove ${product.name} from cart`}
                   className="text-xs uppercase tracking-wide text-brown/50 transition-colors hover:text-secondary"
                 >

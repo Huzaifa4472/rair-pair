@@ -2,7 +2,14 @@
 
 import { motion } from "framer-motion";
 import Link from "next/link";
-import { formatPrice, getProductMedia, type Condition, type Product } from "@/lib/products";
+import {
+  formatPrice,
+  formatSizes,
+  getProductMedia,
+  totalQuantity,
+  type Condition,
+  type Product,
+} from "@/lib/products";
 import { useWishlist } from "@/lib/useWishlist";
 import ImageCarousel from "./ImageCarousel";
 
@@ -23,6 +30,7 @@ export default function ProductCard({
   const discount = product.originalPrice
     ? Math.round(100 - (product.price / product.originalPrice) * 100)
     : null;
+  const soldOut = totalQuantity(product) === 0;
 
   return (
     <motion.div
@@ -40,8 +48,15 @@ export default function ProductCard({
             className="h-full w-full transition-transform duration-500 ease-out group-hover:scale-[1.06]"
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/10 via-transparent to-transparent" />
+          {soldOut ? (
+            <div className="pointer-events-none absolute inset-0 bg-charcoal/40" />
+          ) : null}
 
-          {discount ? (
+          {soldOut ? (
+            <span className="absolute left-3 top-3 rounded-full bg-charcoal/80 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-cream shadow-sm">
+              Sold Out
+            </span>
+          ) : discount ? (
             <span className="absolute left-3 top-3 rounded-full bg-secondary px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-cream shadow-sm">
               -{discount}%
             </span>
@@ -88,7 +103,7 @@ export default function ProductCard({
             {product.name}
           </h3>
           <p className="flex items-center gap-1.5 text-xs text-brown/70">
-            {product.colorway} &middot; Size {product.size}
+            {product.colorway} &middot; Size {formatSizes(product)}
             <span className="mx-0.5 text-brown/30">&middot;</span>
             <span className={`h-1.5 w-1.5 rounded-full ${conditionDot[product.condition]}`} />
             {product.condition}

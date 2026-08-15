@@ -1,84 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AdminModal from "@/components/AdminModal";
+import Loader from "@/components/Loader";
 import { formatPrice } from "@/lib/products";
-
-type DiscountType = "percentage" | "fixed";
-
-type Voucher = {
-  id: string;
-  code: string;
-  type: DiscountType;
-  value: number;
-  minOrderValue: number | null;
-  maxUses: number | null;
-  usedCount: number;
-  expiresAt: string | null;
-  active: boolean;
-  description: string;
-};
-
-type VoucherStatus = "Active" | "Expired" | "Disabled";
+import { vouchersService, type DiscountType, type Voucher, type VoucherStatus } from "@/services/vouchers.service";
+import { ApiError } from "@/services/http";
 
 const statusStyles: Record<VoucherStatus, string> = {
   Active: "bg-forest text-cream",
   Expired: "bg-brown text-cream",
   Disabled: "bg-charcoal/10 text-charcoal/60",
 };
-
-// Sample vouchers for preview — no promotions backend exists yet, wire this
-// up to a real vouchers table/API and drop the seed data below.
-const initialVouchers: Voucher[] = [
-  {
-    id: "v1",
-    code: "WELCOME10",
-    type: "percentage",
-    value: 10,
-    minOrderValue: null,
-    maxUses: null,
-    usedCount: 34,
-    expiresAt: null,
-    active: true,
-    description: "First-order discount for new customers.",
-  },
-  {
-    id: "v2",
-    code: "RARE500",
-    type: "fixed",
-    value: 500,
-    minOrderValue: 5000,
-    maxUses: 100,
-    usedCount: 62,
-    expiresAt: "2026-09-30",
-    active: true,
-    description: "Flat PKR 500 off orders above PKR 5,000.",
-  },
-  {
-    id: "v3",
-    code: "EIDSALE20",
-    type: "percentage",
-    value: 20,
-    minOrderValue: 3000,
-    maxUses: 200,
-    usedCount: 200,
-    expiresAt: "2026-04-15",
-    active: true,
-    description: "Eid promotion — fully redeemed.",
-  },
-  {
-    id: "v4",
-    code: "FRIENDS15",
-    type: "percentage",
-    value: 15,
-    minOrderValue: null,
-    maxUses: null,
-    usedCount: 8,
-    expiresAt: null,
-    active: false,
-    description: "Referral code, paused for now.",
-  },
-];
 
 const inputClasses =
   "mt-1 w-full rounded-lg border border-paper bg-cream px-3 py-2 text-sm text-charcoal shadow-sm placeholder:text-brown/40 outline-none transition-colors focus:border-secondary focus:ring-2 focus:ring-secondary/20";
@@ -93,6 +26,7 @@ type VoucherForm = {
   expiresAt: string;
   description: string;
   active: boolean;
+  firstOrderOnly: boolean;
 };
 
 const emptyForm: VoucherForm = {
@@ -104,18 +38,12 @@ const emptyForm: VoucherForm = {
   expiresAt: "",
   description: "",
   active: true,
+  firstOrderOnly: false,
 };
 
 function generateCode() {
   const suffix = Math.floor(1000 + Math.random() * 9000);
   return `RARE${suffix}`;
-}
-
-function getVoucherStatus(voucher: Voucher): VoucherStatus {
-  if (!voucher.active) return "Disabled";
-  if (voucher.expiresAt && new Date(voucher.expiresAt) < new Date()) return "Expired";
-  if (voucher.maxUses !== null && voucher.usedCount >= voucher.maxUses) return "Expired";
-  return "Active";
 }
 
 function formatDiscount(voucher: Voucher) {
@@ -132,17 +60,38 @@ function formatExpiry(value: string | null) {
 }
 
 export default function AdminVouchersPage() {
-  const [vouchers, setVouchers] = useState<Voucher[]>(initialVouchers);
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
 
   const [editingVoucher, setEditingVoucher] = useState<Voucher | null>(null);
   const [form, setForm] = useState<VoucherForm | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    vouchersService
+      .list()
+      .then((data) => {
+        if (!cancelled) setVouchers(data);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof ApiError ? err.message : "Failed to load vouchers");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
     return vouchers.filter((v) => {
-      if (statusFilter !== "All" && getVoucherStatus(v) !== statusFilter) return false;
+      if (statusFilter !== "All" && v.status !== statusFilter) return false;
       if (query && !v.code.toLowerCase().includes(query)) return false;
       return true;
     });
@@ -164,6 +113,7 @@ export default function AdminVouchersPage() {
       expiresAt: voucher.expiresAt ?? "",
       description: voucher.description,
       active: voucher.active,
+      firstOrderOnly: voucher.firstOrderOnly,
     });
   }
 
@@ -172,7 +122,7 @@ export default function AdminVouchersPage() {
     setForm(null);
   }
 
-  function save() {
+  async function save() {
     if (!form || !form.code.trim() || !form.value.trim()) return;
     const payload = {
       code: form.code.trim().toUpperCase(),
@@ -183,27 +133,48 @@ export default function AdminVouchersPage() {
       expiresAt: form.expiresAt.trim() ? form.expiresAt : null,
       description: form.description.trim(),
       active: form.active,
+      firstOrderOnly: form.firstOrderOnly,
     };
 
-    if (editingVoucher) {
-      setVouchers((list) =>
-        list.map((v) => (v.id === editingVoucher.id ? { ...v, ...payload } : v)),
-      );
-    } else {
-      setVouchers((list) => [
-        { id: `local-${Date.now()}`, usedCount: 0, ...payload },
-        ...list,
-      ]);
+    setSaving(true);
+    setError(null);
+    try {
+      if (editingVoucher) {
+        const updated = await vouchersService.update(editingVoucher.id, payload);
+        setVouchers((list) => list.map((v) => (v.id === updated.id ? updated : v)));
+      } else {
+        const created = await vouchersService.create(payload);
+        setVouchers((list) => [created, ...list]);
+      }
+      closeModal();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Failed to save voucher");
+    } finally {
+      setSaving(false);
     }
-    closeModal();
   }
 
-  function toggleActive(id: string) {
-    setVouchers((list) => list.map((v) => (v.id === id ? { ...v, active: !v.active } : v)));
+  async function toggleActive(voucher: Voucher) {
+    const previous = vouchers;
+    setVouchers((list) => list.map((v) => (v.id === voucher.id ? { ...v, active: !v.active } : v)));
+    try {
+      const updated = await vouchersService.update(voucher.id, { active: !voucher.active });
+      setVouchers((list) => list.map((v) => (v.id === updated.id ? updated : v)));
+    } catch (err) {
+      setVouchers(previous);
+      setError(err instanceof ApiError ? err.message : "Failed to update voucher");
+    }
   }
 
-  function deleteVoucher(id: string) {
+  async function deleteVoucher(id: string) {
+    const previous = vouchers;
     setVouchers((list) => list.filter((v) => v.id !== id));
+    try {
+      await vouchersService.remove(id);
+    } catch (err) {
+      setVouchers(previous);
+      setError(err instanceof ApiError ? err.message : "Failed to delete voucher");
+    }
   }
 
   return (
@@ -215,9 +186,6 @@ export default function AdminVouchersPage() {
           </h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-brown">
             {filtered.length} of {vouchers.length} vouchers
-            <span className="rounded-full bg-charcoal/5 px-2 py-0.5 text-[10px] uppercase tracking-wide text-brown/50">
-              Session only — not saved to a backend
-            </span>
           </p>
         </div>
         <button
@@ -228,6 +196,10 @@ export default function AdminVouchersPage() {
           + Create Voucher
         </button>
       </div>
+
+      {error ? (
+        <p className="mt-4 rounded-lg bg-secondary/10 px-3 py-2 text-sm text-secondary">{error}</p>
+      ) : null}
 
       <div className="mt-6 flex flex-col gap-3 rounded-2xl border border-paper bg-beige p-4 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative min-w-[200px] flex-1">
@@ -272,78 +244,90 @@ export default function AdminVouchersPage() {
             </tr>
           </thead>
           <tbody>
-            {filtered.map((voucher) => {
-              const status = getVoucherStatus(voucher);
-              return (
-                <tr key={voucher.id} className="border-b border-paper/60 last:border-0">
-                  <td className="px-5 py-3">
+            {filtered.map((voucher) => (
+              <tr key={voucher.id} className="border-b border-paper/60 last:border-0">
+                <td className="px-5 py-3">
+                  <div className="flex items-center gap-1.5">
                     <p className="font-display text-sm tracking-wide text-charcoal">
                       {voucher.code}
                     </p>
-                    {voucher.description ? (
-                      <p className="max-w-[220px] truncate text-xs text-brown/60">
-                        {voucher.description}
-                      </p>
+                    {voucher.firstOrderOnly ? (
+                      <span className="rounded-full bg-olive/15 px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-olive">
+                        First Order
+                      </span>
                     ) : null}
-                  </td>
-                  <td className="px-3 py-3 text-brown">{formatDiscount(voucher)}</td>
-                  <td className="px-3 py-3 text-brown">
-                    {voucher.minOrderValue !== null ? formatPrice(voucher.minOrderValue) : "—"}
-                  </td>
-                  <td className="px-3 py-3 text-brown">
-                    {voucher.usedCount}
-                    {voucher.maxUses !== null ? ` / ${voucher.maxUses}` : ""}
-                  </td>
-                  <td className="px-3 py-3 text-brown">{formatExpiry(voucher.expiresAt)}</td>
-                  <td className="px-3 py-3">
-                    <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-medium shadow-sm ${statusStyles[status]}`}
+                  </div>
+                  {voucher.description ? (
+                    <p className="max-w-[220px] truncate text-xs text-brown/60">
+                      {voucher.description}
+                    </p>
+                  ) : null}
+                </td>
+                <td className="px-3 py-3 text-brown">{formatDiscount(voucher)}</td>
+                <td className="px-3 py-3 text-brown">
+                  {voucher.minOrderValue !== null ? formatPrice(voucher.minOrderValue) : "—"}
+                </td>
+                <td className="px-3 py-3 text-brown">
+                  {voucher.usedCount}
+                  {voucher.maxUses !== null ? ` / ${voucher.maxUses}` : ""}
+                </td>
+                <td className="px-3 py-3 text-brown">{formatExpiry(voucher.expiresAt)}</td>
+                <td className="px-3 py-3">
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium shadow-sm ${statusStyles[voucher.status]}`}
+                  >
+                    {voucher.status}
+                  </span>
+                </td>
+                <td className="px-5 py-3">
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleActive(voucher)}
+                      className="rounded-full border border-paper bg-cream px-3 py-1.5 text-xs font-medium text-charcoal shadow-sm transition-colors hover:border-secondary hover:text-secondary"
                     >
-                      {status}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleActive(voucher.id)}
-                        className="rounded-full border border-paper bg-cream px-3 py-1.5 text-xs font-medium text-charcoal shadow-sm transition-colors hover:border-secondary hover:text-secondary"
-                      >
-                        {voucher.active ? "Disable" : "Enable"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openEdit(voucher)}
-                        className="rounded-full border border-paper bg-cream px-3 py-1.5 text-xs font-medium text-charcoal shadow-sm transition-colors hover:border-forest hover:text-forest"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteVoucher(voucher.id)}
-                        aria-label="Delete voucher"
-                        className="rounded-full border border-paper bg-cream p-1.5 text-brown/60 shadow-sm transition-colors hover:border-charcoal/30 hover:text-charcoal"
-                      >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                          <path
-                            d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m2 0v13a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z"
-                            stroke="currentColor"
-                            strokeWidth="1.6"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          />
-                        </svg>
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
+                      {voucher.active ? "Disable" : "Enable"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openEdit(voucher)}
+                      className="rounded-full border border-paper bg-cream px-3 py-1.5 text-xs font-medium text-charcoal shadow-sm transition-colors hover:border-forest hover:text-forest"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteVoucher(voucher.id)}
+                      aria-label="Delete voucher"
+                      className="rounded-full border border-paper bg-cream p-1.5 text-brown/60 shadow-sm transition-colors hover:border-charcoal/30 hover:text-charcoal"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+                        <path
+                          d="M4 7h16M9 7V5a1 1 0 011-1h4a1 1 0 011 1v2m2 0v13a1 1 0 01-1 1H8a1 1 0 01-1-1V7h10z"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
 
-            {filtered.length === 0 ? (
+            {!loading && filtered.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-5 py-10 text-center text-sm text-brown/60">
                   No vouchers match these filters.
+                </td>
+              </tr>
+            ) : null}
+
+            {loading ? (
+              <tr>
+                <td colSpan={7} className="px-5 py-8">
+                  <Loader label="Loading vouchers" size="sm" className="py-2" />
                 </td>
               </tr>
             ) : null}
@@ -427,7 +411,7 @@ export default function AdminVouchersPage() {
                 className={inputClasses}
               />
             </div>
-            <div className="flex items-end pb-2">
+            <div className="flex items-end gap-4 pb-2">
               <label className="flex items-center gap-2 text-sm text-charcoal">
                 <input
                   type="checkbox"
@@ -436,6 +420,15 @@ export default function AdminVouchersPage() {
                   className="h-4 w-4 rounded border-paper accent-secondary"
                 />
                 Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-charcoal">
+                <input
+                  type="checkbox"
+                  checked={form.firstOrderOnly}
+                  onChange={(e) => setForm({ ...form, firstOrderOnly: e.target.checked })}
+                  className="h-4 w-4 rounded border-paper accent-secondary"
+                />
+                First order only
               </label>
             </div>
 
@@ -462,10 +455,10 @@ export default function AdminVouchersPage() {
             <button
               type="button"
               onClick={save}
-              disabled={!form.code.trim() || !form.value.trim()}
+              disabled={!form.code.trim() || !form.value.trim() || saving}
               className="rounded-full bg-secondary px-4 py-2 text-xs font-medium uppercase tracking-wide text-cream shadow-sm transition-all hover:scale-[1.02] hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100 disabled:hover:shadow-sm"
             >
-              {editingVoucher ? "Save Changes" : "Create Voucher"}
+              {saving ? "Saving…" : editingVoucher ? "Save Changes" : "Create Voucher"}
             </button>
           </div>
         </AdminModal>

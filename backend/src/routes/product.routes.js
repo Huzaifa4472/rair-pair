@@ -3,15 +3,17 @@ import {
   listProducts,
   getProduct,
   createProduct,
+  bulkCreateProducts,
   updateProduct,
   deleteProduct,
 } from "../controllers/product.controller.js";
-import { protect, adminOnly } from "../middleware/auth.middleware.js";
+import { protect, adminOnly, optionalAuth } from "../middleware/auth.middleware.js";
 
 const router = Router();
 
-router.get("/", listProducts);
-router.get("/:slug", getProduct);
+router.get("/", optionalAuth, listProducts);
+router.post("/bulk", protect, adminOnly, bulkCreateProducts);
+router.get("/:slug", optionalAuth, getProduct);
 router.post("/", protect, adminOnly, createProduct);
 router.put("/:id", protect, adminOnly, updateProduct);
 router.delete("/:id", protect, adminOnly, deleteProduct);

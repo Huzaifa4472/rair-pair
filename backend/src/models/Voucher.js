@@ -11,6 +11,7 @@ const voucherSchema = new mongoose.Schema(
     expiresAt: { type: Date, default: null },
     active: { type: Boolean, default: true },
     description: { type: String, default: "" },
+    firstOrderOnly: { type: Boolean, default: false },
   },
   { timestamps: true },
 );

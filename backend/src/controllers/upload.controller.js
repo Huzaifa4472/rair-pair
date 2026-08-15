@@ -1,17 +1,35 @@
-// Local-disk uploads for now — swap the multer storage engine in
-// routes/upload.routes.js for an S3 (or other object storage) driver when
-// that's wired up, and this handler's response shape won't need to change.
+import cloudinary from "../config/cloudinary.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
+import { sendSuccess } from "../utils/response.js";
 
-export function handleUpload(req, res) {
+function uploadBufferToCloudinary(buffer, resourceType) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { resource_type: resourceType, folder: "rare-pair" },
+      (err, result) => (err ? reject(err) : resolve(result)),
+    );
+    stream.end(buffer);
+  });
+}
+
+export const handleUpload = asyncHandler(async (req, res) => {
   if (!req.file) {
     res.status(400);
     throw new Error("No file uploaded");
   }
 
-  res.status(201).json({
-    url: `/uploads/${req.file.filename}`,
-    originalName: req.file.originalname,
-    size: req.file.size,
-    mimeType: req.file.mimetype,
-  });
-}
+  const resourceType = req.file.mimetype.startsWith("video/") ? "video" : "image";
+  const result = await uploadBufferToCloudinary(req.file.buffer, resourceType);
+
+  sendSuccess(
+    res,
+    {
+      url: result.secure_url,
+      originalName: req.file.originalname,
+      size: req.file.size,
+      mimeType: req.file.mimetype,
+    },
+    "File uploaded",
+    201,
+  );
+});

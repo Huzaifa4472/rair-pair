@@ -26,7 +26,9 @@ export function errorHandler(err, req, res, next) {
   }
 
   res.status(statusCode).json({
+    status: "error",
     message,
+    data: null,
     stack: process.env.NODE_ENV === "production" ? undefined : err.stack,
   });
 }
